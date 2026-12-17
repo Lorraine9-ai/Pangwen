@@ -1,0 +1,26 @@
+# macOS and local builds
+.DS_Store
+.AppleDouble/
+build/
+.build/
+DerivedData/
+*.app/
+*.dSYM/
+*.xcuserstate
+xcuserdata/
+__pycache__/
+*.pyc
+
+# Local-only data and credentials
+.codex/
+.env
+.env.*
+*.pem
+*.key
+*.sqlite
+*.sqlite-*
+*.db
+*.jsonl
+auth.json
+conversations.json
+Runtime/

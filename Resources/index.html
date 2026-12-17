@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'none'; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<title>旁问 · Side Chat</title>
+<link rel="stylesheet" href="vendor/katex.min.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="vendor/markdown-it.min.js"></script>
+<script defer src="vendor/katex.min.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header id="top">
+  <div class="brand"><svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M3 10a6 6 0 0 1 6-6h10a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6h-8l-6.6 5c-.6.46-1.4.07-1.4-.7z"/><path d="M28 13v5a7.7 7.7 0 0 1-7.7 7.7H16" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" fill="none"/><path stroke="var(--bg)" stroke-linecap="round" stroke-width="2.1" d="M9 11h10M9 15.5h6"/></svg><b>旁问</b></div>
+  <div class="tools">
+    <button data-ico="history" id="history" title="侧聊记录  ⌘K"></button>
+    <button data-ico="plus" id="new" title="新建侧聊  ⌘N"></button>
+    <button data-ico="pin" id="pin" title="保持置顶"></button>
+    <button data-ico="more" id="more" title="更多设置"></button>
+    <button data-ico="x" id="hide" title="隐藏旁问  ⌘W"></button>
+  </div>
+</header>
+<div id="main">
+  <div id="context">
+    <button id="source" class="line"><span class="indicator"><i></i><span id="mode">跟随</span></span><strong id="topic"></strong><span data-ico="down"></span></button>
+    <div id="refrow">
+      <button id="ref" class="line"><span id="refmode"></span><span id="reftext"></span><span data-ico="down"></span></button>
+      <button id="inspect" title="查看引用原文" data-ico="book"></button>
+    </div>
+  </div>
+  <div id="alert" hidden></div>
+  <div id="streamArea">
+    <div id="log" tabindex="0" aria-label="侧聊内容">
+      <div id="empty">
+        <svg id="art" width="94" height="76" viewBox="0 0 94 76" fill="none" aria-hidden="true">
+          <g transform="rotate(-9 34 34)"><rect x="14" y="11" width="42" height="51" rx="8" fill="var(--soft)" stroke="var(--mute)" stroke-width="1.4"/><path d="M23 24h21m-21 7h24m-24 7h12" stroke="var(--mute)" stroke-width="2" stroke-linecap="round"/></g>
+          <path d="M48 27h24a9 9 0 0 1 9 9v12a9 9 0 0 1-9 9H60L49 65v-8h-1a9 9 0 0 1-9-9V36a9 9 0 0 1 9-9Z" fill="var(--mint)" stroke="var(--accent)" stroke-width="1.7"/>
+          <path d="M50 39h20m-20 7h12" stroke="var(--accent)" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M68 17l1-6m6 10 5-4" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <h1 id="welcome">想追问哪一点？</h1>
+        <p id="explain"></p>
+        <div id="ideas"></div>
+      </div>
+      <div id="messages"></div>
+    </div>
+    <button id="bottom" data-ico="arrowDown" title="回到最新消息" hidden></button>
+  </div>
+  <div id="composerArea">
+    <div id="composer">
+      <textarea id="input" aria-label="输入侧聊问题" placeholder="关于这条回答，继续问…" rows="2" spellcheck="false"></textarea>
+      <div class="combar">
+        <button id="effort" title="调整思考深度"><span class="model">GPT-6.3 Astra</span><span id="depth">快速</span><span data-ico="down"></span></button>
+        <button id="send" data-ico="up" title="发送" disabled></button>
+      </div>
+    </div>
+    <footer><span id="saved"></span><span id="hint"></span></footer>
+  </div>
+</div>
+<div id="overlay" hidden><section id="sheet" role="dialog" aria-modal="true" aria-labelledby="heading">
+  <div id="sheetHead"><button id="back" data-ico="back" title="返回" hidden></button><h2 id="heading"></h2><button id="dismiss" data-ico="x" title="关闭"></button></div>
+  <div id="content"></div>
+</section></div>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
