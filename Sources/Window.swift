@@ -1,10 +1,11 @@
 import AppKit
 import WebKit
+import UniformTypeIdentifiers
 import Carbon.HIToolbox
 
-final class Panel: NSPanel {
+final class Panel: NSWindow {
     override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
+    override var canBecomeMain: Bool { true }
     var onShortcut: ((String)->Void)?
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let mods = event.modifierFlags.intersection([.command,.control,.shift,.option])
@@ -21,6 +22,77 @@ final class Panel: NSPanel {
         return super.performKeyEquivalent(with:event)
     }
 }
+// The borderless window has no system chrome, including the resize rim.
+// These transparent, mouse-only edge zones preserve all eight resize handles.
+final class ResizeZone: NSView {
+    let horizontal: Int
+    let vertical: Int
+    var onResize: ()->Void = {}
+    private var initial: (CGRect,CGPoint)?
+    init(_ h: Int,_ v: Int) {
+        horizontal=h;vertical=v
+        super.init(frame:.zero)
+        setAccessibilityElement(false)
+    }
+    required init?(coder:NSCoder) {fatalError("Not in a storyboard")}
+    override var isOpaque: Bool {false}
+    override func acceptsFirstMouse(for event:NSEvent?) -> Bool {true}
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        let cursor:NSCursor
+        if #available(macOS 15.0,*) {
+            let edge: NSCursor.FrameResizePosition
+            switch (horizontal,vertical) {
+            case (-1,1):edge = .topLeft
+            case (1,1):edge = .topRight
+            case (-1,-1):edge = .bottomLeft
+            case (1,-1):edge = .bottomRight
+            case (0,1):edge = .top
+            case (0,-1):edge = .bottom
+            case (-1,0):edge = .left
+            default:edge = .right
+            }
+            cursor = NSCursor.frameResize(position:edge,directions:.all)
+        } else {cursor = horizontal == 0 ? .resizeUpDown : .resizeLeftRight}
+        addCursorRect(bounds,cursor:cursor)
+    }
+    override func mouseDown(with event:NSEvent) {
+        if let window {initial=(window.frame,NSEvent.mouseLocation)}
+    }
+    static func frame(_ old:CGRect,dx:CGFloat,dy:CGFloat,h:Int,v:Int,minSize:CGSize,maxSize:CGSize) -> CGRect {
+        var r=old
+        let w = min(maxSize.width,max(minSize.width,old.width+CGFloat(h)*dx))
+        let height = min(maxSize.height,max(minSize.height,old.height+CGFloat(v)*dy))
+        r.size=CGSize(width:w,height:height)
+        if h < 0 {r.origin.x=old.maxX-w}
+        if v < 0 {r.origin.y=old.maxY-height}
+        return r.integral
+    }
+    override func mouseDragged(with event:NSEvent) {
+        guard let (origin,start)=initial,let window else {return}
+        let cur=NSEvent.mouseLocation
+        let r=Self.frame(origin,dx:cur.x-start.x,dy:cur.y-start.y,h:horizontal,v:vertical,minSize:window.minSize,maxSize:window.maxSize)
+        if r != window.frame {onResize();window.setFrame(r,display:true)}
+    }
+    override func mouseUp(with event:NSEvent) {initial=nil}
+}
+
+final class ClearRoot: NSView {
+    override var isOpaque: Bool {false}
+    override func layout() {
+        super.layout()
+        let s: CGFloat=5,c: CGFloat=13
+        for zone in subviews.compactMap({$0 as? ResizeZone}) {
+            let h=zone.horizontal,v=zone.vertical,corner=h != 0 && v != 0
+            let w=h==0 ? bounds.width-2*c : (corner ? c : s)
+            let height=v==0 ? bounds.height-2*c : (corner ? c : s)
+            let x=h<0 ? 0 : h>0 ? bounds.width-w : c
+            let y=v<0 ? 0 : v>0 ? bounds.height-height : c
+            zone.frame=CGRect(x:x,y:y,width:w,height:height)
+        }
+    }
+}
+
 final class DragZone: NSView {
     override func mouseDown(with event:NSEvent) { window?.performDrag(with:event) }
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
@@ -63,6 +135,7 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
     var panel: Panel!
     var browser: WebPanel!
     var status: NSStatusItem!
+    private let glass = NSVisualEffectView()
     var timer: Timer?
     var hotkey: EventHotKeyRef?
     var eventHandler: EventHandlerRef?
@@ -94,36 +167,63 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
         browser = WebPanel(frame:.zero,configuration:config)
         browser.navigationDelegate = self
         browser.setValue(false,forKey:"drawsBackground")
-        panel = Panel(contentRect:CGRect(x:0,y:0,width:408,height:768),styleMask:[.titled,.closable,.resizable,.fullSizeContentView,.nonactivatingPanel],backing:.buffered,defer:false)
+        browser.underPageBackgroundColor = .clear
+        panel = Panel(contentRect:CGRect(x:0,y:0,width:408,height:768),styleMask:.borderless,backing:.buffered,defer:false)
         panel.title = "旁问 · Side Chat"
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
-        panel.titlebarSeparatorStyle = .none
+        panel.appearance = NSAppearance(named:.darkAqua)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
         panel.isReleasedWhenClosed = false
-        panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
-        panel.isFloatingPanel = true
         panel.minSize = NSSize(width:336,height:446)
         panel.maxSize = NSSize(width:1150,height:2700)
-        panel.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
+        // Use the normal macOS window stack and stay on the user's current Space.
+        panel.collectionBehavior = []
         panel.delegate = self
         panel.level = desk.library.floating ? .floating : .normal
-        panel.animationBehavior = .utilityWindow
+        panel.animationBehavior = .documentWindow
         panel.onShortcut = { [weak self] cmd in self?.shortcut(cmd) }
-        [.closeButton,.miniaturizeButton,.zoomButton].forEach { (which: NSWindow.ButtonType) in panel.standardWindowButton(which)?.isHidden = true }
-        let root = NSView(frame:panel.contentView!.bounds)
+        let root = ClearRoot(frame:panel.contentView!.bounds)
+        root.wantsLayer=true
+        root.layer?.cornerRadius=18
+        root.layer?.cornerCurve = .continuous
+        root.layer?.masksToBounds=true
         panel.contentView = root
+        // Only the material behind the page is translucent. Never fade the
+        // window or the web view, which would reduce text and image contrast.
+        glass.frame = root.bounds
+        glass.autoresizingMask = [.width,.height]
+        glass.material = .hudWindow
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.alphaValue = 0.32
+        root.addSubview(glass)
         browser.frame = root.bounds
         browser.autoresizingMask = [.width,.height]
         root.addSubview(browser)
         let zone = DragZone(frame:NSRect(x:0,y:root.bounds.height-51,width:root.bounds.width-190,height:51))
         zone.autoresizingMask = [.width,.minYMargin]
         root.addSubview(zone)
+        for h in -1...1 {
+            for v in -1...1 where h != 0 || v != 0 {
+                let edge=ResizeZone(h,v)
+                edge.onResize = { [weak self] in
+                    guard let self else {return}
+                    if self.desk.library.autoDock {
+                        self.desk.library.autoDock=false
+                        self.desk.saveSoon()
+                        self.desk.publish()
+                    }
+                }
+                root.addSubview(edge)
+            }
+        }
+        root.needsLayout=true
         restore()
         browser.loadFileURL(url,allowingReadAccessTo:url.deletingLastPathComponent())
+        #if !QA
         registerHotKey()
-        #if QA
-        print("Hotkey registration:",hotkey != nil)
         #endif
         timer = Timer.scheduledTimer(withTimeInterval:1.25,repeats:true) { [weak self] _ in
             guard let self, self.panel.isVisible, self.ready else { return }
@@ -202,7 +302,11 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
         let keyID = EventHotKeyID(signature:0x50574E51,id:1)
         RegisterEventHotKey(UInt32(kVK_ANSI_J),UInt32(cmdKey | optionKey),keyID,GetApplicationEventTarget(),0,&hotkey)
     }
-    @objc func toggle() { panel.isVisible ? hide() : reveal(true) }
+    @objc func toggle() {
+        // A visible but covered window should be raised on request, never by polling.
+        if panel.isVisible && panel.isKeyWindow && NSApp.isActive { hide() }
+        else { reveal(true) }
+    }
     @objc func hide() {
         desk.save()
         panel.orderOut(nil)
@@ -211,17 +315,18 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
         desk.refresh(force:true)
         if desk.library.autoDock { place(bounds()) }
         if focus {
+            NSApp.activate()
             panel.makeKeyAndOrderFront(nil)
             panel.makeFirstResponder(browser)
             post(["kind":"focus"])
-        } else { panel.orderFrontRegardless() }
+        } else { panel.orderFront(nil) }
     }
     @objc func dock() {
         desk.library.autoDock = true
         place(bounds(),reset:true)
         desk.save()
         desk.publish()
-        panel.orderFrontRegardless()
+        panel.orderFront(nil)
     }
     func bounds() -> CGRect? {
         // Electron stores screen coordinates relative to the upper left of the primary display.
@@ -269,6 +374,9 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
         }
         prefs.set(NSStringFromRect(panel.frame),forKey:"PangwenWindowFrame")
     }
+    func windowDidResize(_ notification:Notification) {
+        if !placing, ready {prefs.set(NSStringFromRect(panel.frame),forKey:"PangwenWindowFrame")}
+    }
     func windowDidEndLiveResize(_ notification:Notification) {
         prefs.set(NSStringFromRect(panel.frame),forKey:"PangwenWindowFrame")
     }
@@ -307,6 +415,32 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
             } catch { self?.desk.toast("未能写入文件，请检查保存位置。") }
         }
     }
+    func pictureAction(_ action: String, value: String, id: String) {
+        let payload: String
+        if id.isEmpty {payload = value}
+        else {
+            guard desk.chat.exchanges.contains(where:{$0.picture == id}),
+                  let url = desk.pictures.dataURL(id) else {desk.toast("插图已不可用。");return}
+            payload = url
+        }
+        guard let data = Pictures.decode(payload) else {desk.toast("图片无法读取，请重试。");return}
+        if action == "copyPNG" {
+            let board = NSPasteboard.general
+            board.clearContents()
+            desk.toast(board.setData(data,forType:.png) ? "已复制图片" : "未能复制图片")
+            return
+        }
+        let dialog = NSSavePanel()
+        dialog.allowedContentTypes = [.png]
+        dialog.nameFieldStringValue = id.isEmpty ? "旁问-图解.png" : "旁问-插图.png"
+        dialog.beginSheetModal(for:panel) { [weak self] response in
+            guard response == .OK, let file = dialog.url else {return}
+            do {
+                try data.write(to:file,options:.atomic)
+                self?.desk.toast("已保存图片")
+            } catch {self?.desk.toast("未能保存图片，请检查所选文件夹。")}
+        }
+    }
     func userContentController(_ controller:WKUserContentController,didReceive message:WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.standardizedFileURL == url.standardizedFileURL,
               let data = message.body as? Object, let action = data["action"] as? String else { return }
@@ -325,11 +459,20 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
         case "quit":NSApp.terminate(nil)
         case "dock":dock()
         case "edit":desk.edit(s,id:id)
-        case "send":desk.send(s,id:id,seen:data["seen"] as? String ?? "")
+        case "send":
+            desk.send(s,id:id,seen:data["seen"] as? String ?? "",seenQuote:data["quote"] as? String,
+                      seenImage:data["image"] as? String,seenScope:data["scope"] as? String,visual:data["visual"] as? String)
+        case "quote":desk.selectQuote(s,passage:id,chatID:data["chat"] as? String ?? "")
+        case "picture":desk.loadPicture(id,chatID:s)
+        case "attach":desk.attach(id,chatID:s)
+        case "savePNG","copyPNG":pictureAction(action,value:s,id:id)
+        case "sync":
+            desk.refresh(force:true)
+            if desk.contextIssue == nil {desk.toast("已重新读取当前会话")}
         case "stop":desk.stop()
         case "history":desk.history(s)
         case "sources":desk.sources()
-        case "passages":desk.passages()
+        case "passages":desk.passages(s)
         case "preview":desk.preview(id)
         case "choose":desk.choose(s,id:id)
         case "remove":desk.remove(id)
@@ -338,11 +481,17 @@ final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKScriptMes
             switch id {
             case "effort": if ["low","medium","high"].contains(s) {desk.library.effort = s}
             case "enter": desk.library.enterSends = s == "yes"
+            case "darkness":
+                desk.library.darkness = min(100,max(48,Int(s) ?? 72))
+                desk.save()
+                desk.publish()
+                return
             case "size": desk.library.fontSize = max(13,min(21,Int(s) ?? 15))
             case "dock": desk.library.autoDock = s == "yes"; if desk.library.autoDock {dock()}
             case "floating":
                 desk.library.floating = s == "yes"
                 panel.level = desk.library.floating ? .floating : .normal
+                desk.toast(desk.library.floating ? "已置顶，再点图钉可取消" : "已恢复正常窗口顺序")
             default: return
             }
             desk.save()

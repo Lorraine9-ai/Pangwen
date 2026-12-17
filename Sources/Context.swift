@@ -94,13 +94,7 @@ struct Snapshot {
         if let id { return passages.first { $0.id == id } }
         return passages.first
     }
-    func included(_ id: String?) -> [Object] {
-        guard let main = selection(id), let i = passages.firstIndex(where: { $0.id == main.id }) else { return [] }
-        return passages[i...].prefix(3).enumerated().map { n, p -> Object in
-            ["focus":n == 0, "question":p.question.limited(n == 0 ? 6000 : 1250),
-             "answer":p.text.limited(n == 0 ? 36000 : 3000), "partial":p.incomplete]
-        }.reversed()
-    }
+
 }
 
 struct LocalContext {
@@ -122,8 +116,13 @@ struct LocalContext {
     func route() throws -> String? {
         let rows = try global().rows("SELECT value FROM settings WHERE key='desktop-last-route-v1'")
         let ids = Set(rows.compactMap { row -> String? in
-            guard let data = try? JSONSerialization.jsonObject(with: Data(row[0].utf8)) as? Object,
-                  let route = data["route"] as? String else { return nil }
+            // Desktop writes both a bare route string and a route object,
+            // depending on how the user arrived at a particular conversation.
+            let raw = row[0].trimmed
+            let value = try? JSONSerialization.jsonObject(with:Data(raw.utf8),options:.fragmentsAllowed)
+            let candidate = (value as? Object)?["route"] as? String ?? (value as? String) ?? raw
+            guard candidate.hasPrefix("/local/") else {return nil}
+            let route = candidate
             let parts = route.prefix(while: { $0 != "?" && $0 != "#" }).split(separator:"/")
             guard parts.count >= 2, parts[0] == "local", UUID(uuidString:String(parts[1])) != nil else { return nil }
             return String(parts[1])
@@ -172,6 +171,9 @@ struct LocalContext {
         var indexes = [String:Int]()
         for row in rows {
             guard let item = try? JSONSerialization.jsonObject(with:Data(row[2].utf8)) as? Object else {continue}
+            let moderation = item["moderation"] as? Object
+            let display = (moderation?["display"] as? Object)?["mode"] as? String
+            guard moderation?["moderated"] as? Bool != true, !["hide","block"].contains(display ?? "") else { continue }
             let id = row[0]
             if indexes[id] == nil {
                 indexes[id] = passages.count
@@ -188,13 +190,12 @@ struct LocalContext {
                     passages[i].question += text
                 }
             } else {
-                let moderation = item["moderation"] as? Object
-                let display = (moderation?["display"] as? Object)?["mode"] as? String
-                guard moderation?["moderated"] as? Bool != true, !["hide","block"].contains(display ?? ""),
-                      let text = (item["text"] as? String)?.trimmed, !text.isEmpty else { continue }
+                guard let text = (item["text"] as? String)?.trimmed, !text.isEmpty else { continue }
                 switch item["phase"] as? String {
                 case "commentary": passages[i].progress.append(text)
-                case "final_answer",nil: passages[i].answer = text
+                case "final_answer", nil:
+                    if !passages[i].answer.isEmpty { passages[i].answer += "\n\n" }
+                    passages[i].answer += text
                 default: continue
                 }
             }

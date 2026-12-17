@@ -24,3 +24,7 @@ __pycache__/
 auth.json
 conversations.json
 Runtime/
+Images/
+sample-seedling.png
+*.sqlite-shm
+*.sqlite-wal
