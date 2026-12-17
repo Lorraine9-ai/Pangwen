@@ -1,6 +1,18 @@
 # 旁问 · Pangwen
 
-这是一个独立的 macOS 菜单栏应用，用于在阅读本机 Codex 回答时保持可追问、可恢复的侧聊。使用 Swift、AppKit、WebKit 和 SQLite。界面、字体和排版库随应用打包，运行时无需 JavaScript 开发环境。
+旁问是一个 macOS 菜单栏应用。在 Codex 里读到想追问的地方，按 **⌥⌘J** 打开侧窗，直接提问。无需选中文字，主对话会留在原处。点顶部第二行可以指定较早的回答，按 **⌘K** 可以找回以前的侧聊和草稿。
+
+[使用说明](./旁问使用说明.md) · [界面示例](./旁问示例.png)
+
+## 下载后，欢迎来打个招呼
+
+如果你下载了旁问，欢迎[在 GitHub Issues 留句话](https://github.com/Lorraine9-ai/Pangwen/issues/new?title=Hello%20Pangwen)，说说你想用它解决什么问题，或者哪项功能对你最有帮助。**留言完全自愿，下载前无需联系。** 留言会公开显示，请勿贴出私人对话或密钥。
+
+旁问目前公开源码，暂未为项目本身添加许可证。`Resources/vendor` 中的许可声明仅适用于相应的第三方组件。
+
+## 使用前
+
+需要 Apple 芯片 Mac、本机 Codex 和能使用 GPT-6.3 Astra 的 ChatGPT 账号。发问会使用该账号的额度。侧聊与草稿以未单独加密的 JSON 文件保存在本机。发送时，旁问会把所选问答、最多两轮前文、近期侧聊和新问题交给 Codex。在顶部选择「独立侧聊」可不附带主对话原文。
 
 ## 编译
 
@@ -27,7 +39,7 @@ open ./build/旁问.app
 ## 实现与兼容性
 
 - `Sources/Window.swift` 实现浮窗、拖动、隐藏、快捷键、菜单栏、文件导出以及本地 WebKit 消息桥。窗口只加载应用包内的入口页面，阻止页面导航和第三方资源加载。
-- `Sources/Context.swift` 使用只读 SQLite 连接读取桌面路由、会话标题与公开的用户和助手文字。针对这台机器上的 `.codex-global-state.sqlite`、`state_5.sqlite` 和 `thread_history_1.sqlite` 实现。这些内部格式可能随版本变化。找不到当前会话时不会盲选最近有更新的后台任务。
+- `Sources/Context.swift` 以只读方式读取桌面端当前会话、标题以及对话中可见的问答文字。依赖本机的 `.codex-global-state.sqlite`、`state_5.sqlite` 和 `thread_history_1.sqlite`。这些内部格式可能随版本变化。找不到当前会话时不会自动选择最近有更新的后台任务。
 - `Sources/Conversations.swift` 处理按主对话组织的侧聊、草稿锚点、原文长度限制、保存与中断恢复。使用用户私有目录、原子写入和 0600 文件权限。损坏的记录文件会保留，不覆盖原件。
 - `Sources/Astra.swift` 经 [Codex App Server](https://learn.chatgpt.com/docs/app-server) 的标准输入输出进行 JSON-RPC 通信。确认登录类型、只读沙盒、临时线程与模型标识后才发送。每次请求使用单独的临时线程，不对桌面主线程调用 resume、fork、turn/start 或 turn/interrupt。生成时接收增量文本，检测到模型改道会中止。程序不直接读取或复制认证文件。可参考 [GPT-6.3 Astra 模型页](https://developers.openai.com/api/docs/models/gpt-6.3-astra)。
 - `Resources` 提供中文界面以及离线 Markdown、数学公式渲染。随包附有 markdown-it 15.1.0 和 KaTeX 0.19.1 的 MIT 许可，见 `Resources/vendor`。渲染禁用原始 HTML，数学排版使用非信任模式。
